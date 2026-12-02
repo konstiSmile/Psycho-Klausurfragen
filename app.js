@@ -1,7 +1,7 @@
 'use strict';
 /* Altklausuren Psycho 2 – Abfrage-App. Daten: data.js (QUESTIONS). Speicher nur lokal. */
 
-const VERSION = '2.5';
+const VERSION = '2.6';
 const KEY = 'psyklausur-v1';
 const LETTERS = ['A', 'B', 'C', 'D'];
 const FACH = { pers: 'Persönlichkeit', entw: 'Entwicklung', diag: 'Diagnostik' };
@@ -890,9 +890,119 @@ function markList() {
   return h + `</div>`;
 }
 
+/* ---------- Verlauf unter Versuche: Ergebnis je Lerntag bis zur Klausur ----------
+   Filter: alle Fragen, ein Bereich oder eine Originalklausur – gezählt werden nur die passenden Fragen jeder Runde (auch aus gemischten Runden).
+   Kleiner Punkt: Tagesmittel der Übungsrunden (gewichtet nach Fragen). Ring: Probeklausur, vollständige Originalklausur oder Klausur-Modus.
+   Linie: 7-Tage-Schnitt über alles. Hintergrund unter 60 % rot, darüber grün; gestrichelte Linie = Bestehensgrenze. */
+let trMode = 'all', trFach = 'pers', trExam = EXAMS[0][0], trSel = null;
+const isBig = r => !!r.exam || (runKey(r) !== null && qualifies(r));
+const trIn = id => trMode === 'all' || (trMode === 'fach' ? BYID[id].f === trFach : BYID[id].e === trExam);
+function trScore(r) {
+  let pts = 0, max = 0;
+  r.ids.forEach(id => {
+    if (!BYID[id] || !trIn(id)) return;
+    const a = r.ans[id];
+    if (a === undefined) { if (r.exam) max += 4; return; }
+    pts += grade(BYID[id], a).pts; max += 4;
+  });
+  return { pts, max };
+}
+function trData() {
+  const days = {}, big = [];
+  DB.done.forEach(r => {
+    const s = trScore(r);
+    if (!s.max) return;
+    const t = r.end || r.start, k = dayKey(t);
+    const d = days[k] = days[k] || { k, n: dayNum(k), pts: 0, max: 0, sp: 0, sm: 0, runs: 0 };
+    d.pts += s.pts; d.max += s.max;
+    if (isBig(r)) big.push({ id: r.id, title: r.title, k, n: d.n, p: 100 * s.pts / s.max });
+    else { d.sp += s.pts; d.sm += s.max; d.runs++; }
+  });
+  const list = Object.values(days).sort((a, b) => a.n - b.n);
+  const small = list.filter(d => d.sm).map(d => ({ k: d.k, n: d.n, p: 100 * d.sp / d.sm, runs: d.runs, q: d.sm / 4 }));
+  const line = list.map(d => {
+    let p = 0, m = 0;
+    list.forEach(e => { if (e.n <= d.n && e.n > d.n - 7) { p += e.pts; m += e.max; } });
+    return { n: d.n, p: 100 * p / m };
+  });
+  return { small, big, line };
+}
+const MON = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const dm = k => { const [, m, d] = k.split('-'); return `${+d}.${+m}.`; };
+function trInfo() {
+  if (!trSel) return '';
+  const [kind, key] = trSel.split(':');
+  const D = trData();
+  if (kind === 'b') {
+    const b = D.big.find(x => x.id === key);
+    if (!b) return '';
+    return `<span class="mi-t"><b>${esc(b.title)}</b> · ${dm(b.k)} · ${Math.round(b.p)} %</span><button class="mi-go" data-act="openrun" data-run="${b.id}">Ansehen ›</button>`;
+  }
+  const d = D.small.find(x => x.k === key);
+  if (!d) return '';
+  return `<span class="mi-t"><b>${dm(d.k)}</b> · ${d.runs} ${d.runs === 1 ? 'Runde' : 'Runden'}, ${d.q} Fragen · Tagesmittel ${Math.round(d.p)} %</span>`;
+}
+function trendChart() {
+  const D = trData();
+  const W = Math.max(260, Math.round(Math.min(view.clientWidth || 360, 760) - 62)), Hh = 170;
+  const L = 28, R = 10, T = 12, B = 22;
+  const today = dayNum(dayKey(Date.now()));
+  const all = D.line.map(x => x.n);
+  let n0 = Math.min(today, ...(all.length ? all : [today]));
+  const ed = DB.set.examDate, ne = ed ? dayNum(ed) : null;
+  let n1 = ne && ne > n0 ? ne : Math.max(today, ...(all.length ? all : [today]));
+  if (n1 - n0 < 7) n1 = n0 + 7;
+  const X = n => L + (n - n0) / (n1 - n0) * (W - L - R), Y = p => T + (100 - p) / 100 * (Hh - T - B);
+  const f1 = v => Math.round(v * 10) / 10;
+  let h = `<svg class="trsvg" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Verlauf der Ergebnisse bis zur Klausur">`;
+  h += `<rect class="tz ok" x="${L}" y="${Y(100)}" width="${W - L - R}" height="${f1(Y(60) - Y(100))}"/>`;
+  h += `<rect class="tz bad" x="${L}" y="${f1(Y(60))}" width="${W - L - R}" height="${f1(Y(0) - Y(60))}"/>`;
+  [0, 60, 100].forEach(p => { h += `<text class="ty" x="${L - 5}" y="${f1(Y(p) + 3.5)}">${p}</text>`; });
+  /* Monatsanfänge als Achsenbeschriftung */
+  const labs = [];
+  for (let n = n0; n <= n1; n++) {
+    const d = new Date(n * 864e5);
+    if (d.getDate() === 1 || n === n0) labs.push([n, MON[d.getMonth()]]);
+  }
+  const endTxt = ne && ne === n1 ? `Klausur ${dm(ed)}` : '';
+  labs.forEach(([n, t]) => {
+    if (endTxt && X(n1) - X(n) < endTxt.length * 6.3 + 34) return;
+    h += `<line class="tg" x1="${f1(X(n))}" x2="${f1(X(n))}" y1="${T}" y2="${Hh - B}"/><text class="tx" x="${f1(X(n) + 3)}" y="${Hh - 6}">${t}</text>`;
+  });
+  if (endTxt) h += `<line class="te" x1="${f1(X(n1))}" x2="${f1(X(n1))}" y1="${T}" y2="${Hh - B}"/><text class="tx end" x="${f1(X(n1))}" y="${Hh - 6}">${endTxt}</text>`;
+  if (today > n0 && today < n1) h += `<line class="tt" x1="${f1(X(today))}" x2="${f1(X(today))}" y1="${T}" y2="${Hh - B}"/><text class="tx now" x="${f1(X(today))}" y="${T - 3}">Heute</text>`;
+  h += `<line class="t60" x1="${L}" x2="${W - R}" y1="${f1(Y(60))}" y2="${f1(Y(60))}"/>`;
+  if (!D.line.length) h += `<text class="tempty" x="${f1((L + W - R) / 2)}" y="${f1(Y(80) + 4)}">Noch keine abgeschlossenen Runden</text>`;
+  if (D.line.length > 1) h += `<path class="tl" d="${D.line.map((x, i) => (i ? 'L' : 'M') + f1(X(x.n)) + ' ' + f1(Y(x.p))).join(' ')}"/>`;
+  D.small.forEach(d => { h += `<circle class="tp${trSel === 'd:' + d.k ? ' sel' : ''}" cx="${f1(X(d.n))}" cy="${f1(Y(d.p))}" r="3.5"/>`; });
+  /* Mehrere große Punkte am selben Tag leicht versetzen */
+  const seen = {};
+  D.big.forEach(b => { const o = seen[b.n] = (seen[b.n] || 0) + 1; b.x = X(b.n) + (o - 1) * 5; });
+  D.big.forEach(b => { h += `<circle class="tb${trSel === 'b:' + b.id ? ' sel' : ''}" cx="${f1(b.x)}" cy="${f1(Y(b.p))}" r="5.5"/>`; });
+  /* Unsichtbare, größere Trefferflächen zum Antippen */
+  D.small.forEach(d => { h += `<circle class="th" data-tp="d:${d.k}" cx="${f1(X(d.n))}" cy="${f1(Y(d.p))}" r="13"/>`; });
+  D.big.forEach(b => { h += `<circle class="th" data-tp="b:${b.id}" cx="${f1(b.x)}" cy="${f1(Y(b.p))}" r="13"/>`; });
+  return h + `</svg>`;
+}
+function trendCard() {
+  const D = trData();
+  const seg = (act, items, cur) => `<div class="seg" role="radiogroup">` + items.map(([v, t]) =>
+    `<button data-act="${act}" data-v="${v}" role="radio" aria-checked="${cur === v}" class="${cur === v ? 'on' : ''}">${t}</button>`).join('') + `</div>`;
+  let h = `<div class="trend">` + seg('trm', [['all', 'Alle'], ['fach', 'Bereich'], ['exam', 'Klausur']], trMode);
+  if (trMode === 'fach') h += seg('trf', Object.keys(FACH).map(f => [f, SHORT[f] || FACH[f]]), trFach);
+  if (trMode === 'exam') h += seg('tre', EXAMS.map(([e, , k]) => [e, k]), trExam);
+  const last = D.line.length ? Math.round(D.line[D.line.length - 1].p) : null;
+  h += `<div class="mh"><span>7-Tage-Schnitt</span><span class="${last === null ? '' : last >= 60 ? 'okc' : 'badc'}">${last === null ? '–' : last + ' %'}</span></div>`;
+  h += trendChart();
+  if (D.line.length) h += `<div class="minfo" data-trinfo>${trInfo() || `<span class="mi-hint">Punkt antippen für Details</span>`}</div>`;
+  h += `<div class="mlegend trleg"><span><i class="lp"></i>Tagesmittel</span><span><i class="lb"></i>Probeklausur, Prüfung</span><span><i class="ll"></i>7-Tage-Schnitt</span><span><i class="l6"></i>60 % bestanden</span></div>`;
+  return h + `</div>`;
+}
+
 function histView() {
   const last = lastStatus();
   let h = gearBtn() + `<h1>Versuche</h1><p class="sub">Fortschritt, Abzeichen und abgeschlossene Abfragen</p>`;
+  h += `<div class="label">Verlauf</div>` + trendCard();
   h += `<div class="stats">` + Object.keys(FACH).map(f => {
     const ids = ofFach(f);
     const ok = ids.filter(id => last[id] && last[id].full).length;
@@ -1039,6 +1149,8 @@ view.addEventListener('keydown', e => {
 view.addEventListener('click', e => {
   const tile = e.target.closest('.mgrid i[data-q]');
   if (tile) { selectTile(tile.dataset.q); return; }
+  const tp = e.target.closest('[data-tp]');
+  if (tp) { trSel = trSel === tp.dataset.tp ? null : tp.dataset.tp; render(); return; }
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const act = el.dataset.act, tab = el.dataset.tab;
@@ -1114,6 +1226,9 @@ view.addEventListener('click', e => {
     case 'mark': setMark(el.dataset.id, !isMarked(el.dataset.id)); render(); break;
     case 'unmark': setMark(el.dataset.id, false); if (openDetail === el.dataset.id) openDetail = null; render(); break;
     case 'gohist': go('#hist'); break;
+    case 'trm': trMode = el.dataset.v; trSel = null; render(); break;
+    case 'trf': trFach = el.dataset.v; trSel = null; render(); break;
+    case 'tre': trExam = el.dataset.v; trSel = null; render(); break;
     case 'one': {
       const q = BYID[el.dataset.id];
       if (q) startRun(q.f, `Einzelfrage · ${EXS[q.e]} · Frage ${q.n}`, [q.id]);
@@ -1221,3 +1336,10 @@ document.addEventListener('touchend', e => {
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+/* Verlauf an neue Breite anpassen (Drehen, Fenstergröße am Mac) */
+let rzT = 0, rzW = innerWidth;
+window.addEventListener('resize', () => {
+  if (innerWidth === rzW) return;
+  rzW = innerWidth; clearTimeout(rzT);
+  rzT = setTimeout(() => { if (/^#hist/.test(location.hash)) render(); }, 150);
+});

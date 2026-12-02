@@ -559,3 +559,33 @@ label.row.accent .t { color: var(--accent); }
 .action .btn.mkb svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .action .btn.mkb.on { background: var(--mk); color: #2a2110; }
 .action .btn.mkb.on svg { fill: currentColor; }
+
+/* Verlauf unter Versuche */
+.trend { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 22px; }
+.trend .seg { margin: 0 0 8px; }
+.trend .seg + .seg button { font-size: 13px; padding: 6px 2px; }
+.trend .mh { margin: 4px 0 4px; }
+.trend .mh .okc, .trend .mh .badc { font-weight: 600; }
+.trsvg { display: block; width: 100%; height: auto; overflow: visible; font-size: 11px; }
+.trsvg .tz.ok { fill: var(--okbg); }
+.trsvg .tz.bad { fill: var(--badbg); }
+.trsvg .tg { stroke: var(--line); stroke-width: 1; }
+.trsvg .tt { stroke: var(--letline); stroke-width: 1; stroke-dasharray: 1 3; }
+.trsvg .te { stroke: var(--text); stroke-width: 1; opacity: .35; }
+.trsvg .t60 { stroke: var(--text); stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .55; }
+.trsvg text { fill: var(--muted); }
+.trsvg .ty { text-anchor: end; }
+.trsvg .tx.end { text-anchor: end; fill: var(--text); }
+.trsvg .tx.now { text-anchor: middle; font-size: 10px; }
+.trsvg .tempty { text-anchor: middle; font-size: 13px; }
+.trsvg .tl { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trsvg .tp { fill: var(--text); opacity: .45; }
+.trsvg .tb { fill: var(--card); stroke: var(--text); stroke-width: 2; }
+.trsvg .tp.sel { opacity: 1; r: 5; }
+.trsvg .tb.sel { fill: var(--text); }
+.trsvg .th { fill: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.trleg i { width: 12px; height: 12px; aspect-ratio: auto; background: none; border-radius: 0; position: relative; }
+.trleg i.lp::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--text); opacity: .45; }
+.trleg i.lb::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--text); }
+.trleg i.ll::after { content: ""; position: absolute; left: 0; right: 0; top: 5px; height: 2px; background: var(--accent); border-radius: 1px; }
+.trleg i.l6::after { content: ""; position: absolute; left: 0; right: 0; top: 5px; border-top: 1.5px dashed var(--text); opacity: .55; }
